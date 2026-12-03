@@ -3,14 +3,14 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <meta name="bookflow-build" content="2026-11-03.105" />
+    <meta name="bookflow-build" content="2026-12-03.106" />
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
     <meta http-equiv="Pragma" content="no-cache" />
     <meta http-equiv="Expires" content="0" />
     <style id="bookflowVersionGateStyle">html{visibility:hidden}</style>
     <script>
       (() => {
-        const currentBuild = "2026-11-03.105", reveal = () => { document.documentElement.style.visibility = ""; document.getElementById("bookflowVersionGateStyle")?.remove(); };
+        const currentBuild = "2026-12-03.106", reveal = () => { document.documentElement.style.visibility = ""; document.getElementById("bookflowVersionGateStyle")?.remove(); };
         const latestBuild = () => fetch(`./version.json?t=${Date.now()}`, { cache: "no-store" }).then((response) => response.ok ? response.json() : null).then((data) => String(data?.build || ""));
         const updateKey = (build) => `bookflow-version-attempt:${build}`;
         const showUpdateBanner = (build) => {
@@ -270,7 +270,7 @@
         appId: "1:675243179974:web:ffad30acbcd63741bc4db0",
       };
       firebase.initializeApp(firebaseConfig);
-      const BOOKFLOW_BUILD = "2026-11-03.105";
+      const BOOKFLOW_BUILD = "2026-12-03.106";
       const ECODING_OPERATION_LOCKED = false;
       function blockUnverifiedEcodingOperation(){
         if(!ECODING_OPERATION_LOCKED)return false;
@@ -2417,6 +2417,7 @@
           "statusClassId",
           "statusBookId",
           "processStudentQuery",
+          "processBookQuery",
           "bundleSelected",
           "bundleSelectedBookIds",
         ])
@@ -2936,7 +2937,7 @@
         );
         const needsBooks = view === "student" || view === "book";
         const books = needsBooks
-          ? arr(S.books)
+          ? (view === "book" ? processPickerBooks() : arr(S.books))
               .filter(
                 (b) =>
                   b.active !== false ||
@@ -3081,15 +3082,16 @@
       }
       function processPickerBooks() {
         return derivedValue("processPickerBooks", () => {
+          const periodIds = periodBookIds();
           const heldIds = new Set();
           for (const student of arr(S.students))
             for (const [bookId, quantity] of Object.entries(student.holdings || {}))
               if (Number(quantity || 0) > 0) heldIds.add(bookId);
-          return arr(S.books).filter((book) => book.active !== false || Number(book.stock || 0) > 0 || heldIds.has(book.id));
+          return arr(S.books).filter((book) => periodIds.has(book.id) && (book.active !== false || Number(book.stock || 0) > 0 || heldIds.has(book.id)));
         });
       }
       function showProcessBookPicker(value){const box=document.getElementById("processBookResults");if(!box)return;const q=String(value||"").normalize("NFKC").trim().toLocaleLowerCase("ko"),subject=window.processBookSubject||"",teacher=window.processBookTeacher||"";box.innerHTML=processPickerBooks().filter((b)=>b.subject===subject&&(b.teacher||"미지정")===teacher&&(!q||b.name.normalize("NFKC").toLocaleLowerCase("ko").includes(q))).sort((a,b)=>a.name.localeCompare(b.name,"ko")).slice(0,40).map((b)=>bookPickerButton(b,"chooseProcessBook")).join("");}
-      function chooseProcessBook(id){const book=S.books?.[id];if(!book)return;window.bid=id;window.processBookQuery=book.name;window.selected=[];render();}
+      function chooseProcessBook(id){const book=processPickerBooks().find(b=>b.id===id);if(!book)return;window.bid=id;window.processBookQuery=book.name;window.selected=[];render();}
       function sel(label, rows, value, key) {
         return `<label>${label}</label><select onchange="${key}=this.value;selected=[];render()"><option value="">직접 선택하세요</option>${rows.map((x) => `<option value="${x.id}" ${x.id === value ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select>`;
       }
