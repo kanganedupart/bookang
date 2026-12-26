@@ -3,14 +3,14 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <meta name="bookflow-build" content="2026-12-03.106" />
+    <meta name="bookflow-build" content="2026-12-26.107" />
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
     <meta http-equiv="Pragma" content="no-cache" />
     <meta http-equiv="Expires" content="0" />
     <style id="bookflowVersionGateStyle">html{visibility:hidden}</style>
     <script>
       (() => {
-        const currentBuild = "2026-12-03.106", reveal = () => { document.documentElement.style.visibility = ""; document.getElementById("bookflowVersionGateStyle")?.remove(); };
+        const currentBuild = "2026-12-26.107", reveal = () => { document.documentElement.style.visibility = ""; document.getElementById("bookflowVersionGateStyle")?.remove(); };
         const latestBuild = () => fetch(`./version.json?t=${Date.now()}`, { cache: "no-store" }).then((response) => response.ok ? response.json() : null).then((data) => String(data?.build || ""));
         const updateKey = (build) => `bookflow-version-attempt:${build}`;
         const showUpdateBanner = (build) => {
@@ -270,7 +270,7 @@
         appId: "1:675243179974:web:ffad30acbcd63741bc4db0",
       };
       firebase.initializeApp(firebaseConfig);
-      const BOOKFLOW_BUILD = "2026-12-03.106";
+      const BOOKFLOW_BUILD = "2026-12-26.107";
       const ECODING_OPERATION_LOCKED = false;
       function blockUnverifiedEcodingOperation(){
         if(!ECODING_OPERATION_LOCKED)return false;
@@ -4237,9 +4237,16 @@
       function academyReturnPlanUncached(st) {
         const plan = [];
         for (const b of arr(st.books)) {
+          const sharedWinter = b.inventoryScope === "SHARED_WINTER_GRADES",
+            returnPeriodId = selectedPeriodIdIn(st);
+          if (sharedWinter && !b.periodIds?.[returnPeriodId]) continue;
           const quantities = {};
           for (const s of arr(st.students)) {
-            const q = Number(s.holdings?.[b.id] || 0);
+            const heldQuantity = Number(s.holdings?.[b.id] || 0);
+            if (heldQuantity <= 0) continue;
+            const q = sharedWinter
+              ? Math.min(heldQuantity, Math.max(0, Number(studentBookPeriodBalances(st, s.id, b.id)[returnPeriodId] || 0)))
+              : heldQuantity;
             if (q > 0) quantities[s.id] = q;
           }
           const quantity = Object.values(quantities).reduce((n, q) => n + q, 0);
@@ -4258,6 +4265,9 @@
       }
       function bookReturnBox(bid) {
         const p = academyReturnPlan(S).find((x) => x.bid === bid);
+        const scopeNote = S.books?.[bid]?.inventoryScope === "SHARED_WINTER_GRADES"
+          ? '<p class="muted">고2·고3 공동 재고 · 회수 대상은 현재 선택한 학년의 배부분만 포함합니다.</p>'
+          : "";
         const completed = receipt
           ? `<div class="receipt transaction-result"><b>방금 처리 완료</b><br>${esc(receipt)}</div>`
           : "";
@@ -4266,7 +4276,7 @@
         const quantity = p.quantity,
           holderCount = p.studentIds.length,
           after = Number(p.stock || 0) + quantity;
-        return `${completed}<details class="compact-details"><summary>이 교재 전체 회수</summary><div class="flow"><div>보유 인원<br><b>${holderCount}명</b></div><div class="arrow">전량 회수 →</div><div>회수 권수<br><b>${quantity}권</b></div></div><div class="flow"><div>재고 전<br><b>${p.stock}권</b></div><div class="arrow">+${quantity} →</div><div>재고 후<br><b>${after}권</b></div></div><p><b>보유자 ${holderCount}명 · 실제 보유 ${quantity}권</b> 전량 회수</p><label>회수 사유</label><input id="bookReturnMemo" placeholder="예: 교재 실수배부 전체 회수"><button class="danger-btn" style="width:100%;margin-top:12px" onclick="commitBookReturn('${bid}',this)">${quantity}권 전체 회수 확정</button></details>`;
+        return `${completed}${scopeNote}<details class="compact-details"><summary>이 교재 전체 회수</summary><div class="flow"><div>보유 인원<br><b>${holderCount}명</b></div><div class="arrow">전량 회수 →</div><div>회수 권수<br><b>${quantity}권</b></div></div><div class="flow"><div>재고 전<br><b>${p.stock}권</b></div><div class="arrow">+${quantity} →</div><div>재고 후<br><b>${after}권</b></div></div><p><b>보유자 ${holderCount}명 · 실제 보유 ${quantity}권</b> 전량 회수</p><label>회수 사유</label><input id="bookReturnMemo" placeholder="예: 교재 실수배부 전체 회수"><button class="danger-btn" style="width:100%;margin-top:12px" onclick="commitBookReturn('${bid}',this)">${quantity}권 전체 회수 확정</button></details>`;
       }
       async function commitBookReturn(bid, button) {
         const operationPeriodId = selectedPeriodId();
@@ -4304,6 +4314,7 @@
               st,
               bid,
               p.quantities,
+              st.books[bid]?.inventoryScope === "SHARED_WINTER_GRADES" ? operationPeriodId : "",
             );
             if (!periodStudentDeltas) {
               msg =
@@ -4416,6 +4427,7 @@
                 st,
                 p.bid,
                 p.quantities,
+                st.books[p.bid]?.inventoryScope === "SHARED_WINTER_GRADES" ? operationPeriodId : "",
               );
               if (!returnAllocations[p.bid]) {
                 msg =
