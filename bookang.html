@@ -3,14 +3,14 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <meta name="bookflow-build" content="2026-12-28.109" />
+    <meta name="bookflow-build" content="2027-01-01.110" />
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
     <meta http-equiv="Pragma" content="no-cache" />
     <meta http-equiv="Expires" content="0" />
     <style id="bookflowVersionGateStyle">html{visibility:hidden}</style>
     <script>
       (() => {
-        const currentBuild = "2026-12-28.109", reveal = () => { document.documentElement.style.visibility = ""; document.getElementById("bookflowVersionGateStyle")?.remove(); };
+        const currentBuild = "2027-01-01.110", reveal = () => { document.documentElement.style.visibility = ""; document.getElementById("bookflowVersionGateStyle")?.remove(); };
         const latestBuild = () => fetch(`./version.json?t=${Date.now()}`, { cache: "no-store" }).then((response) => response.ok ? response.json() : null).then((data) => String(data?.build || ""));
         const updateKey = (build) => `bookflow-version-attempt:${build}`;
         const showUpdateBanner = (build) => {
@@ -271,7 +271,7 @@
         appId: "1:675243179974:web:ffad30acbcd63741bc4db0",
       };
       firebase.initializeApp(firebaseConfig);
-      const BOOKFLOW_BUILD = "2026-12-28.109";
+      const BOOKFLOW_BUILD = "2027-01-01.110";
       const ECODING_OPERATION_LOCKED = false;
       function blockUnverifiedEcodingOperation(){
         if(!ECODING_OPERATION_LOCKED)return false;
@@ -2149,7 +2149,7 @@
         );
       }
       function selectedPeriodId() {
-        return (
+        return operationVisiblePeriodId(S,
           window.periodChoiceId ||
           S.currentPeriodId ||
           periods().find((x) => x.status === "ACTIVE")?.id ||
@@ -2157,7 +2157,7 @@
         );
       }
       function selectedPeriodIdIn(st) {
-        return (
+        return operationVisiblePeriodId(st,
           window.periodChoiceId ||
           st?.currentPeriodId ||
           arr(st?.periods).find((x) => x.status === "ACTIVE")?.id ||
@@ -2166,6 +2166,25 @@
       }
       function selectedPeriod() {
         return S.periods?.[selectedPeriodId()] || null;
+      }
+      // Opt-in archive visibility; no period membership, holdings or ledger mutation.
+      function operationVisiblePeriodId(st, requestedId) {
+        if (!st?.periods?.[requestedId]?.hiddenFromOperations || tab === "관리") return requestedId;
+        const active = arr(st?.periods).filter(p => p.status === "ACTIVE" && !p.hiddenFromOperations);
+        return active.find(p => p.strictBookPeriodScope === true)?.id || active[0]?.id || "";
+      }
+      function operationBookInScope(st, bid, pid = selectedPeriodIdIn(st)) {
+        if (st?.periods?.[pid]?.strictBookPeriodScope !== true) return true;
+        const book = st.books?.[bid];
+        if (!book) return false;
+        if (book.periodIds?.[pid]) return true;
+        return arr(st.classes).some(c => classInPeriodOf(st, c, pid) && arr(c.books).includes(bid));
+      }
+      function operationHistoryInScope(st, movement, pid = selectedPeriodIdIn(st)) {
+        if (st?.periods?.[pid]?.strictBookPeriodScope !== true) return true;
+        if (movement.periodId) return movement.periodId === pid;
+        if (movement.periodStudentDeltas?.[pid]) return true;
+        return Boolean(movement.bookId && operationBookInScope(st, movement.bookId, pid));
       }
       function periodLabel(p) {
         if (!p) return "기존 운영자료";
@@ -2436,7 +2455,7 @@
       }
       function renderPeriodBar() {
         if (!window.periodBar) return;
-        const ps = periods(),
+        const ps = periods().filter(p => !p.hiddenFromOperations || tab === "관리"),
           pid = selectedPeriodId(),
           p = S.periods?.[pid];
         periodBar.innerHTML = `<div class="context-bar"><b>현재 대상</b><select onchange="window.periodChoiceId=this.value;clearSelections();render()">${ps.map((x) => `<option value="${x.id}" ${x.id === pid ? "selected" : ""}>${esc(periodLabel(x))}</option>`).join("") || "<option>기존 운영자료</option>"}</select><span class="badge ${p?.status === "ACTIVE" ? "ok" : p?.status === "CLOSING" ? "warn" : ""}">${p ? { ACTIVE: "배부·회수 가능", CLOSING: "회수·실사·정산 가능", CLOSED: "조회만 가능" }[p.status] : "기간 설정 전"}</span>${p?.bookStartDate ? `<span class="badge">교재 시작 ${esc(p.bookStartDate)}</span>` : ""}</div>`;
@@ -2909,6 +2928,7 @@
       function studentReceiptBox(sid) {
         const r = window.lastStudentReceipt;
         if (!r || r.sid !== sid) return "";
+        if (r.bid && !operationBookInScope(S, r.bid) || r.rows?.some(row => !operationBookInScope(S, row.bid))) return "";
         const typeLabel = r.type === "RETURN" ? "회수" : r.type === "ADDITIONAL" ? "추가배부" : r.type === "DISTRIBUTE" ? "배부" : "전체 처리";
         if (Array.isArray(r.rows))
           return `<div class="receipt completed-state"><b>${esc(typeLabel)} 완료</b><br>${esc(r.time)} · ${esc(r.actor)}${r.memo ? ` · ${esc(r.memo)}` : ""}<div class="scroll"><table><thead><tr><th>교재</th><th>현재 보유→처리 후 보유</th><th>재고 전→재고 후</th></tr></thead><tbody>${r.rows.map((x) => `<tr><td><b>${esc(x.name)}</b></td><td>${x.studentBefore}권 → <b>${x.studentAfter}권</b></td><td>${x.stockBefore}권 → <b>${x.stockAfter}권</b></td></tr>`).join("")}</tbody></table></div></div>`;
@@ -3025,7 +3045,7 @@
                       : []).map((bookId) => S.books?.[bookId]).filter(Boolean)),
                   ].map((b) => [b.id, b]),
                 ).values(),
-              ]
+              ].filter(b => operationBookInScope(S, b.id))
             : view === "class"
               ? arr(S.classes[cid]?.books)
                   .map((x) => S.books[x])
@@ -3230,7 +3250,7 @@
           ),
           isReturn = returnOnly || action === "RETURN",
           books = isReturn
-            ? arr(S.books).filter((b) => held(studentId, b.id) > 0)
+            ? arr(S.books).filter((b) => operationBookInScope(S, b.id) && held(studentId, b.id) > 0)
             : assignedBooks(studentId).filter(
                 (b) =>
                   b.active !== false &&
@@ -3255,7 +3275,7 @@
           students = ids.map((x) => S.students[x]).filter(Boolean),
           reviewStudent = students.find((student) => student.id === window.bundleReviewStudentId),
           reviewClasses = reviewStudent ? activePeriodClassIds(S, reviewStudent.id).map((cid) => S.classes?.[cid]).filter(Boolean) : [];
-        return `<label>학생명 묶음</label><textarea id="bundleNames" rows="6" placeholder="학생명 1명당 한 줄">${esc(window.bundleNamesDraft || "")}</textarea><div class="action-row"><button class="btn" onclick="bundleNamesDraft=bundleNames.value;loadBundleNames()">명단 확인</button></div><div class="scroll bundle-check"><table><thead><tr><th>학생</th><th>반</th><th>미배부</th><th>보유</th></tr></thead><tbody>${students.map((s) => { const missing=assignedBooks(s.id).filter((b)=>held(s.id,b.id)===0).length, owned=arr(S.books).reduce((n,b)=>n+held(s.id,b.id),0); return `<tr class="${reviewStudent?.id === s.id ? "selected-row" : ""}" onclick="bundleReviewStudentId='${s.id}';render()"><td><b>${esc(s.name)}</b></td><td>${periodClassIds(S,s.id).length}개</td><td>${missing}권</td><td>${owned}권</td></tr>`; }).join("") || '<tr><td colspan="4">명단을 확인하면 여기에 표시됩니다.</td></tr>'}</tbody></table></div>${reviewStudent ? `<div class="receipt"><b>${esc(reviewStudent.name)} · 배정 반 ${reviewClasses.length}개</b><div class="readonly-class-list">${reviewClasses.map((cls) => `<span>${esc(cls.subject || "미지정")} · ${esc(cls.teacher || "미지정")} · ${esc(cls.name)}</span>`).join("") || "배정된 반이 없습니다."}</div></div>` : '<p class="muted">학생명을 누르면 배정된 반을 확인할 수 있습니다.</p>'}`;
+        return `<label>학생명 묶음</label><textarea id="bundleNames" rows="6" placeholder="학생명 1명당 한 줄">${esc(window.bundleNamesDraft || "")}</textarea><div class="action-row"><button class="btn" onclick="bundleNamesDraft=bundleNames.value;loadBundleNames()">명단 확인</button></div><div class="scroll bundle-check"><table><thead><tr><th>학생</th><th>반</th><th>미배부</th><th>보유</th></tr></thead><tbody>${students.map((s) => { const missing=assignedBooks(s.id).filter((b)=>held(s.id,b.id)===0).length, owned=arr(S.books).filter(b=>operationBookInScope(S,b.id)).reduce((n,b)=>n+held(s.id,b.id),0); return `<tr class="${reviewStudent?.id === s.id ? "selected-row" : ""}" onclick="bundleReviewStudentId='${s.id}';render()"><td><b>${esc(s.name)}</b></td><td>${periodClassIds(S,s.id).length}개</td><td>${missing}권</td><td>${owned}권</td></tr>`; }).join("") || '<tr><td colspan="4">명단을 확인하면 여기에 표시됩니다.</td></tr>'}</tbody></table></div>${reviewStudent ? `<div class="receipt"><b>${esc(reviewStudent.name)} · 배정 반 ${reviewClasses.length}개</b><div class="readonly-class-list">${reviewClasses.map((cls) => `<span>${esc(cls.subject || "미지정")} · ${esc(cls.teacher || "미지정")} · ${esc(cls.name)}</span>`).join("") || "배정된 반이 없습니다."}</div></div>` : '<p class="muted">학생명을 누르면 배정된 반을 확인할 수 있습니다.</p>'}`;
       }
       function loadBundleNames() {
         const names = [
@@ -3354,7 +3374,7 @@
             st.students?.[sid]?.holdings || {},
           )) {
             const q = Number(q0);
-            if (q > 0) (byBook[bid] ||= {})[sid] = q;
+            if (q > 0 && operationBookInScope(st, bid)) (byBook[bid] ||= {})[sid] = q;
           }
         return Object.entries(byBook)
           .map(([bid, quantities]) => {
@@ -3377,7 +3397,7 @@
         if (isReturn) {
           for (const sid of studentIds)
             for (const [bid, quantity] of Object.entries(st.students?.[sid]?.holdings || {}))
-              if (Number(quantity || 0) > 0) ids.add(bid);
+              if (Number(quantity || 0) > 0 && operationBookInScope(st, bid)) ids.add(bid);
         } else {
           for (const sid of studentIds)
             for (const bid of assignedBooksIn(st, sid)) ids.add(bid);
@@ -3412,7 +3432,7 @@
         const rows = [];
         for (const bid of bookIds) {
           const book = st.books?.[bid];
-          if (!book) continue;
+          if (!book || !operationBookInScope(st, bid)) continue;
           const quantities = {}, excluded = [];
           for (const sid of studentIds) {
             const student = st.students?.[sid];
@@ -3963,6 +3983,7 @@
       function classReturnPlan(st, cid) {
         const c = st.classes?.[cid];
         if (!c) return [];
+        if (st.periods?.[selectedPeriodIdIn(st)]?.strictBookPeriodScope && !classInPeriodOf(st, c)) return [];
         const students = arr(st.students).filter((s) =>
           periodClassIds(st, s.id, c.periodId || selectedPeriodId()).includes(
             cid,
@@ -4254,6 +4275,7 @@
       function academyReturnPlanUncached(st) {
         const plan = [];
         for (const b of arr(st.books)) {
+          if (!operationBookInScope(st, b.id)) continue;
           const sharedWinter = b.inventoryScope === "SHARED_WINTER_GRADES",
             returnPeriodId = selectedPeriodIdIn(st);
           if (sharedWinter && !b.periodIds?.[returnPeriodId]) continue;
@@ -4815,6 +4837,7 @@
       async function commitMove(bid, type, button) {
         const operationPeriodId = selectedPeriodId();
         if (!requirePeriodAction(type === "RETURN" ? "RETURN" : "DISTRIBUTE", operationPeriodId)) return;
+        if (!operationBookInScope(S, bid, operationPeriodId)) return alert("현재 대상의 교재가 아닙니다. 대상을 다시 확인하세요.");
         if (operationBusy) return alert("앞 작업을 반영 중입니다.");
         if (!selected.length) return alert("대상을 선택하세요.");
         const originalButtonText = button?.textContent || "";
@@ -4879,7 +4902,7 @@
               return false;
             }
             const b = st.books[bid];
-            if (!b) return false;
+            if (!b || !operationBookInScope(st, bid, operationPeriodId)) return false;
             const before = b.stock || 0,
               n = selected.length;
             const currentStudentState = selected
@@ -5080,7 +5103,7 @@
           isReturn = type === "RETURN",
           shownIds = (
             isReturn
-              ? arr(S.books).filter((b) => held(sid, b.id) > 0)
+              ? arr(S.books).filter((b) => operationBookInScope(S, b.id) && held(sid, b.id) > 0)
               : assignedBooks(sid).filter((b) => eligibleIn(S, sid, b.id) && !held(sid, b.id) && Number(b.stock || 0) >= 1)
           )
             .map((b) => b.id)
@@ -5123,7 +5146,7 @@
             const currentIds = (
               isReturn
                 ? arr(st.books).filter(
-                    (b) => Number(s.holdings?.[b.id] || 0) > 0,
+                    (b) => operationBookInScope(st, b.id, operationPeriodId) && Number(s.holdings?.[b.id] || 0) > 0,
                   )
                 : assignedBooksIn(st, sid)
                     .filter((bid) =>
@@ -6690,7 +6713,7 @@
               held(editId, b.id) === 0,
           ),
           returnCandidates = arr(S.books).filter(
-            (b) => held(editId, b.id) > 0 && !afterBookIds.has(b.id),
+            (b) => operationBookInScope(S, b.id) && held(editId, b.id) > 0 && !afterBookIds.has(b.id),
           );
         const latestClassChange = current
           ? arr(current.classChanges)
@@ -7141,7 +7164,7 @@
               source: "MANUAL",
               status: "PENDING",
               books: {},
-              returnDecisions: Object.fromEntries(Object.entries(student.holdings || {}).filter(([, quantity]) => Number(quantity) > 0).map(([bookId, quantity]) => [bookId, { bookId, bookName: st.books?.[bookId]?.name || bookId, quantity: Number(quantity), decision: "UNDECIDED" }])),
+              returnDecisions: Object.fromEntries(Object.entries(student.holdings || {}).filter(([bookId, quantity]) => operationBookInScope(st, bookId, pid) && Number(quantity) > 0).map(([bookId, quantity]) => [bookId, { bookId, bookName: st.books?.[bookId]?.name || bookId, quantity: Number(quantity), decision: "UNDECIDED" }])),
               createdAt: now(),
               createdBy: actor,
             });
@@ -7186,7 +7209,7 @@
         );
         if (!String(reason || "").trim()) return;
         const heldNames = arr(S.books)
-          .filter((book) => held(sid, book.id) > 0)
+          .filter((book) => operationBookInScope(S, book.id) && held(sid, book.id) > 0)
           .map((book) => `${book.name} ${held(sid, book.id)}권`);
         if (
           !(await askConfirm(
@@ -8180,7 +8203,7 @@
             actor: h.actor,
             memo: h.memo,
           });
-        return [...movementRows(), ...extra].sort((a, b) =>
+        return [...movementRows(), ...extra].filter(m => operationHistoryInScope(S, m)).sort((a, b) =>
           String(b.time || "").localeCompare(String(a.time || "")),
         );
       }
@@ -10474,7 +10497,7 @@ async function linkScopedReviewStudent(key,sid) {
             ...new Map(
               [
                 ...assignedBooks(sid),
-                ...arr(S.books).filter((b) => held(sid, b.id) > 0),
+                ...arr(S.books).filter((b) => operationBookInScope(S, b.id) && held(sid, b.id) > 0),
               ].map((b) => [b.id, b]),
             ).values(),
           ],
@@ -10817,7 +10840,7 @@ detail = `<div id="studentDetail"><div class="student-head"><div><h2>${esc(s.nam
           const classes = clsOf(s.id);
           const endedClasses = endedClsOf(s.id);
           const assigned = assignedBooks(s.id);
-          const heldBooks = arr(S.books).filter((book) => held(s.id, book.id) > 0);
+          const heldBooks = arr(S.books).filter((book) => operationBookInScope(S, book.id) && held(s.id, book.id) > 0);
           const exitBooks = withdrawalBooks(s.id),
             refundTask = refundTaskForStudent(s.id),
             pendingRefundBooks = Object.values(refundTask?.books || {}).filter(
